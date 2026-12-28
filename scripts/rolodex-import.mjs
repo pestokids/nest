@@ -3,7 +3,7 @@
 // rolodexCompanies, rolodexMeta).
 //
 //   node scripts/rolodex-import.mjs            # dev deployment
-//   node scripts/rolodex-import.mjs --prod     # production
+//   pnpm rolodex:prod                          # production: the server's address and key come from an env file
 //   node scripts/rolodex-import.mjs --dry-run  # batches only, nothing sent
 //
 // The JSON comes from the fundraising research (fundraising/scripts/export_rolodex.py) and holds
@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
 const args = process.argv.slice(2)
-const prod = args.includes('--prod')
+const prod = !!process.env.CONVEX_SELF_HOSTED_URL
 const dry = args.includes('--dry-run')
 const file = args.find((a) => !a.startsWith('--')) ?? 'internal/rolodex.json'
 /** `convex run` takes its arguments on the command line; stay well under the OS limit (1 MB on macOS). */
@@ -43,7 +43,7 @@ function batches(rows) {
 
 function run(fn, payload) {
   if (dry) return {}
-  const r = spawnSync('npx', ['convex', 'run', ...(prod ? ['--prod'] : []), fn, JSON.stringify(payload)], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+  const r = spawnSync('npx', ['convex', 'run', fn, JSON.stringify(payload)], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
   if (r.status !== 0) {
     process.stderr.write(r.stderr || r.stdout)
     throw new Error(`${fn} failed (exit ${r.status})`)

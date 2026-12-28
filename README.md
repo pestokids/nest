@@ -60,22 +60,23 @@ Screenshots of every preview screen at 1440 × 900, 440 × 956 and 412 × 915: r
 | Var | What |
 | --- | --- |
 | `VITE_CONVEX_URL` | Convex deployment URL the browser talks to |
-| `CONVEX_DEPLOY_KEY` | Deploy key: dev deployment locally, production on Vercel only |
+| `VITE_CONVEX_SITE_URL` | Where the functions' web addresses are (`/d/…`, `/mcp`, sign-in). Defaults to `VITE_CONVEX_URL`'s `.convex.site` twin; production sets it |
+| `CONVEX_DEPLOY_KEY` | Deploy key for the dev deployment |
 
-**Convex** (set per deployment with `npx convex env set NAME value`, add `--prod` for production):
+**Convex** (dev: `npx convex env set NAME value`; production: the same command with the server's address and key, see Deploy):
 
 | Var | What |
 | --- | --- |
 | `ALLOWED_EMAILS` | Comma-separated, compared lowercased, e.g. `you@yourcompany.com` |
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | Google OAuth client (Internal consent screen, pestokids.com Workspace) |
 | `SITE_URL` | Where sign-in returns to: `http://localhost:3000` (dev), `https://nest.pestokids.com` (prod) |
-| `JWT_PRIVATE_KEY`, `JWKS` | Convex Auth signing keys: `node scripts/generate-auth-keys.mjs --set` (add `--prod` for production) |
+| `JWT_PRIVATE_KEY`, `JWKS` | Convex Auth signing keys: `node scripts/generate-auth-keys.mjs --set` |
 | `ANTHROPIC_API_KEY` | Optional. Turns on investor enrichment and Who's this? lookups (Claude with web search). Without it the app shows "AI isn't set up here" and nothing is sent anywhere. |
 | `LINEAR_API_KEY` | Optional (PST-289). A Linear personal API key (Settings › Account › Security & access), used to file ⌘. feedback as issues in Pesto › Nest. Without it feedback is saved and waits in Settings › Feedback. |
 | `TYPESAFE_API_KEY` | Optional (PST-292). Turns on Jev, TypeSafe's yes/no model (see Jev below). Without it everything works as it did before Jev. |
 | `GOOGLE_TOKEN_KEY` | Encrypts Google refresh tokens (Calendar and Gmail) and Wispr Flow's tokens at rest. 32 random bytes, base64: `openssl rand -base64 32`. Set it straight into Convex; don't keep a copy anywhere else. Changing it means everyone reconnects. |
 
-Google OAuth redirect URIs per deployment: `https://<deployment>.convex.site/api/auth/callback/google` (sign-in) and `https://<deployment>.convex.site/google/callback` (Connect Google). The Google Cloud project needs the Gmail API and the Google Calendar API turned on.
+Google OAuth redirect URIs per deployment: `<site>/api/auth/callback/google` (sign-in) and `<site>/google/callback` (Connect Google), where `<site>` is `https://nest-site.pestokids.com` in production and `https://<deployment>.convex.site` in dev. The Google Cloud project needs the Gmail API and the Google Calendar API turned on.
 
 ## Access
 
@@ -163,7 +164,7 @@ Both come from Nest's own data, with no AI. Rules in `src/lib/insights.ts` and `
 
 Agents (Grok Bot, Claude, Capy, anything that speaks MCP) can read the raise and suggest changes through the Nest MCP server. Every write an agent makes is a Suggestions row from that agent ("From Grok Bot"), never a direct change, and "Accept N safe ones" never includes them.
 
-- **Server**: `https://nest.pestokids.com/mcp` (rewritten to Convex by `vercel.json`, on the production host only, so preview deployments never reach production Convex). If the rewrite isn't in place, use the deployment's own URL, `https://grandiose-armadillo-852.convex.site/mcp` for production. Streamable HTTP, one JSON-RPC request per POST answered as `application/json` (no SSE, no sessions). It serves MCP 2026-07-28 statelessly (`server/discover`, `params._meta` version plus matching `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` headers) and the 2025-03-26, 2025-06-18 and 2025-11-25 versions through `initialize`. Code: `convex/mcpHttp.ts` (protocol), `convex/mcp.ts` (tools), tool definitions and the skill in `src/lib/agents.ts`.
+- **Server**: `https://nest.pestokids.com/mcp` (rewritten to Convex by `vercel.json`, on the production host only, so preview deployments never reach production Convex). If the rewrite isn't in place, use the server's own URL, `https://nest-site.pestokids.com/mcp`. Streamable HTTP, one JSON-RPC request per POST answered as `application/json` (no SSE, no sessions). It serves MCP 2026-07-28 statelessly (`server/discover`, `params._meta` version plus matching `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` headers) and the 2025-03-26, 2025-06-18 and 2025-11-25 versions through `initialize`. Code: `convex/mcpHttp.ts` (protocol), `convex/mcp.ts` (tools), tool definitions and the skill in `src/lib/agents.ts`.
 - **Skill**: `GET /mcp/skill` returns the Nest skill as markdown (suggest, never edit; the stage rules; never invent numbers). Settings › Agents copies it too.
 - **Keys**: made on Raise › Settings › Agents and sent as `Authorization: Bearer nest_ak_…`. A key is shown once; Convex keeps only its SHA-256 and the 8 characters after `nest_ak_` (`agentKeys` in `convex/agentsSchema.ts`). Revoke stops it on the next call. Each key gets 60 calls a minute (then 429 with `Retry-After`).
 - **Scopes**: *Read only* keys see `search_investors`, `get_investor`, `todays_moves`, `list_questions`, `round_totals` (committed, verbal and signed against the target), `material_opens` (who opened which material) and `meetings_between` (meetings in a time range). *Can suggest changes* keys also get `log_touch`, `add_investor` (a "new investor" suggestion; accepting creates the investor, Undo removes it), `suggest_change` (stage, next step or Expected) and `enrich` (starts the existing lookup as an automatic run, within the daily cap).
@@ -397,7 +398,7 @@ Filters, sorts, picks and the open person or investor live in the URL (`src/lib/
 python3 -I ../../fundraising/scripts/export_rolodex.py ../../fundraising/data/bits-alumni-2026-11-17 internal/rolodex.json \
   --investors=../../fundraising/data/founder-investors-2026-11-19/merged.json   # --everyone for all people
 pnpm rolodex        # dev
-pnpm rolodex:prod   # production (after the functions are deployed)
+pnpm rolodex:prod   # production (after the functions are deployed; needs the server's address and key in internal/server/to.env)
 ```
 
 `scripts/rolodex-import.mjs`:
@@ -413,19 +414,19 @@ Preview: `/raise/rolodex?preview` (made-up people, companies and investors, `src
 
 ```sh
 pnpm seed        # dev: imports internal/seed.json
-pnpm seed:prod   # production
 ```
 
 `seed:importSeed` is an internal mutation: round settings merged over `DEFAULT_ROUND`, plus investors upserted by `slug`. Running it twice changes nothing.
 
 ## Deploy
 
-Vercel (nest.pestokids.com) builds with:
+Production is in two halves, and a merge to `main` deploys both:
 
-```sh
-npx convex deploy --cmd 'pnpm build' --cmd-url-env-var-name VITE_CONVEX_URL
-```
+- **Backend.** Our own server on Google Cloud (Delhi), running [Convex's open-source engine](https://github.com/get-convex/convex-backend) with the functions in `convex/`. `https://nest-api.pestokids.com` is what the app talks to; `https://nest-site.pestokids.com` serves the HTTP actions. `.github/workflows/deploy-functions.yml` type-checks and pushes the functions with the `CONVEX_SELF_HOSTED_ADMIN_KEY` secret of the `production` environment, which only `main` can use.
+- **Website.** Vercel (nest.pestokids.com) runs `pnpm build` with those two addresses (`vercel.json`). TanStack Start builds through Nitro with the `vercel` preset (`vite.config.ts`), which writes `.vercel/output` (Vercel Build Output API).
 
-which pushes Convex functions to production, then runs `vite build` with `VITE_CONVEX_URL` set to the production URL. Vercel needs `CONVEX_DEPLOY_KEY` (production deploy key). TanStack Start builds through Nitro with the `vercel` preset (`vite.config.ts`), which writes `.vercel/output` (Vercel Build Output API). Never deploy to production from a laptop.
+The two finish within a minute or so of each other, so a change to a function has to keep working with the website before it, and the other way round: add first, remove in a later merge. Never deploy to production from a laptop.
 
-Preview deployments (every PR) build with `pnpm build` only: `vercel.json` skips `convex deploy` unless `VERCEL_ENV` is `production`, so a preview never touches the production deployment. Previews set `VITE_PREVIEW_MODE=1` and `VITE_CONVEX_URL` (the dev deployment) for the Preview environment, which turns on `?preview` with the fake fixture. Production never sets `VITE_PREVIEW_MODE`.
+The server backs itself up every night, encrypted, and restores the last backup beside itself every Sunday to prove it opens.
+
+Preview deployments (every PR) build with `pnpm build` only: `vercel.json` names the production server only when `VERCEL_ENV` is `production`, so a preview never touches it. Previews set `VITE_PREVIEW_MODE=1` and `VITE_CONVEX_URL` (the dev deployment) for the Preview environment, which turns on `?preview` with the fake fixture. Production never sets `VITE_PREVIEW_MODE`.
