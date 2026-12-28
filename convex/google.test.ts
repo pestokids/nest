@@ -250,6 +250,49 @@ describe('sync', () => {
     expect(rows).toContainEqual(expect.objectContaining({ kind: 'stage', investorId: s.kite, patch: { op: 'stage', from: 'booked', to: 'm1' }, source: 'calendar', status: 'open' }))
   })
 
+  describe('a sync that finds nothing new', () => {
+    const quiet = async (time: string) => {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(time) })
+      const s = await setup()
+      const conn = await s.connect(s.dev, 'founder@pestokids.com')
+      await s.t.action(internal.googleSync.run, { connectionId: conn })
+      // Two cards for one firm since then: only the suggestion checks notice.
+      await s.t.run((ctx) => ctx.db.insert('investors', { ...base, name: 'Kite Angels', stage: 'intro', maxStage: 'intro', email: 'sam@kite.example.com' }))
+      await s.t.run(async (ctx) => {
+        for (const r of await ctx.db.query('suggestions').collect()) await ctx.db.delete(r._id)
+      })
+      const rows = () => s.t.run((ctx) => ctx.db.query('suggestions').collect())
+      return { s, conn, rows }
+    }
+    afterEach(() => void vi.useRealTimers())
+
+    it('leaves the suggestion checks alone', async () => {
+      const { s, conn, rows } = await quiet('2026-11-10T06:35:00Z')
+      expect(await s.t.action(internal.googleSync.run, { connectionId: conn })).toBe('done')
+      expect(await rows()).toEqual([])
+    })
+    it('still runs them once an hour', async () => {
+      const { s, conn, rows } = await quiet('2026-11-10T06:35:00Z')
+      vi.setSystemTime(Date.parse('2026-11-10T07:05:00Z'))
+      expect(await s.t.action(internal.googleSync.run, { connectionId: conn })).toBe('done')
+      expect((await rows()).length).toBeGreaterThan(0)
+    })
+    it('runs them when a new email from an investor came in', async () => {
+      const { s, conn, rows } = await quiet('2026-11-10T06:35:00Z')
+      google.threads = [{ id: 'th-kite', messages: [msg('th-kite', 1, 'sam@kite.example.com', 'founder@pestokids.com', Date.now() - H)] }]
+      google.history = ['th-kite']
+      expect(await s.t.action(internal.googleSync.run, { connectionId: conn })).toBe('done')
+      expect((await rows()).length).toBeGreaterThan(0)
+    })
+    it('ignores mail that matches no investor', async () => {
+      const { s, conn, rows } = await quiet('2026-11-10T06:35:00Z')
+      google.threads = [{ id: 'th-news', messages: [msg('th-news', 1, 'news@shop.example.com', 'founder@pestokids.com', Date.now() - H, 'Sale!')] }]
+      google.history = ['th-news']
+      expect(await s.t.action(internal.googleSync.run, { connectionId: conn })).toBe('done')
+      expect(await rows()).toEqual([])
+    })
+  })
+
   it('re-matches when an investor gains an email', async () => {
     const s = await setup()
     const now = Date.now()

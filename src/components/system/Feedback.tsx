@@ -134,29 +134,36 @@ function Host({ send, preview }: { send: FeedbackSource['send']; preview?: Feedb
 let fontCss: Promise<string> | null = null
 
 /**
- * The page's Google fonts (latin only) as data URLs, fetched once, so the
- * screenshot draws in Nest's own type. html-to-image can't read the
- * cross-origin stylesheet itself; without these it falls back to system fonts.
+ * The page's fonts (latin only) as data URLs, read once, so the screenshot
+ * draws in Nest's own type. Left alone, html-to-image embeds every script's
+ * file, over a megabyte per screenshot.
  */
 function embeddedFonts(): Promise<string> {
   fontCss ??= (async () => {
-    const link = document.querySelector<HTMLLinkElement>('link[rel="stylesheet"][href^="https://fonts.googleapis.com/"]')
-    if (!link) return ''
-    const css = await (await fetch(link.href)).text()
-    const latin = css.split(/(?=\/\* [a-z-]+ \*\/)/).filter((b) => b.startsWith('/* latin */')).join('\n')
-    const urls = [...new Set(latin.match(/https:\/\/fonts\.gstatic\.com\/[^)\s]+/g) ?? [])]
-    const data = await Promise.all(
-      urls.map(async (u) => {
-        const blob = await (await fetch(u)).blob()
-        return [u, await new Promise<string>((ok, no) => {
+    const faces = [...document.styleSheets].flatMap((sheet) => {
+      try {
+        return [...sheet.cssRules].filter((r): r is CSSFontFaceRule => r instanceof CSSFontFaceRule).map((r) => ({ css: r.cssText, base: sheet.href ?? location.href }))
+      } catch {
+        return [] // another domain's stylesheet (a browser extension's, say)
+      }
+    })
+    const latin = faces.flatMap(({ css, base }) => {
+      const url = css.match(/url\("?([^")]*-latin-(?!ext)[^")]*)"?\)/)?.[1]
+      return url ? [{ css, url, base }] : []
+    })
+    const out = await Promise.all(
+      latin.map(async ({ css, url, base }) => {
+        const blob = await (await fetch(new URL(url, base))).blob()
+        const data = await new Promise<string>((ok, no) => {
           const r = new FileReader()
           r.onload = () => ok(String(r.result))
           r.onerror = () => no(r.error)
           r.readAsDataURL(blob)
-        })] as const
+        })
+        return css.split(url).join(data)
       }),
     )
-    return data.reduce((s, [u, d]) => s.split(u).join(d), latin)
+    return out.join('\n')
   })().catch(() => '')
   return fontCss
 }

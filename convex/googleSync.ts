@@ -23,6 +23,9 @@ import { DAY_MS, GMAIL_BACK_DAYS, makeMatcher } from '../src/lib/google'
 
 /** A run holds the lock this long at most (a stuck run frees it for the next cron). */
 const LOCK_MS = 9 * 6e4
+/** With nothing new, the suggestion checks still run this often: Nest itself may have changed since. */
+const HOUR_MS = 36e5
+const TICK_MS = 10 * 6e4 // crons.ts: 'google sync'
 /** Threads read per run during the 30-day read; the rest continue in a follow-up run straight away. */
 const SCAN_CHUNK = 300
 /** Parallel Gmail requests. Two keep PACE busy; more would only queue up behind it. */
@@ -42,10 +45,12 @@ const MAX_PAGES = 20
 export const THREADS_VERSION = 1
 
 type Conn = Doc<'googleConnections'>
-/** One run's pacer, and what it did (logged when the run ends). PST-306: `parts` turns false once Google won't show a message's parts. */
-type Run = { pace: () => Promise<void>; read: number; skipped: number; retries: number; parts: boolean }
+/** One run's pacer, and what it did (logged when the run ends); `kept` counts threads with an investor. PST-306: `parts` turns false once Google won't show a message's parts. */
+type Run = { pace: () => Promise<void>; read: number; kept: number; skipped: number; retries: number; parts: boolean }
 
-async function syncCalendar(ctx: ActionCtx, c: Conn, token: string, now: number) {
+/** Returns true when any meeting was added, changed or removed. */
+async function syncCalendar(ctx: ActionCtx, c: Conn, token: string, now: number): Promise<boolean> {
+  let changed = false
   let syncToken = c.calendarSyncToken
   let pageToken: string | undefined
   for (let page = 0; page < MAX_PAGES; page++) {
@@ -68,14 +73,18 @@ async function syncCalendar(ctx: ActionCtx, c: Conn, token: string, now: number)
       if ('drop' in r) drops.push(r.drop)
       else if (r.end >= now - 31 * DAY_MS) items.push(r)
     }
-    if (items.length || drops.length) await ctx.runMutation(internal.google.upsertMeetings, { userId: c.userId, self: c.googleEmail, items, drops })
+    if (items.length || drops.length) {
+      await ctx.runMutation(internal.google.upsertMeetings, { userId: c.userId, self: c.googleEmail, items, drops })
+      changed = true
+    }
     if (res.nextPageToken) {
       pageToken = res.nextPageToken
       continue
     }
     await ctx.runMutation(internal.google.saveCursors, { connectionId: c._id, calendarSyncToken: res.nextSyncToken ?? null })
-    return
+    return changed
   }
+  return changed
 }
 
 /**
@@ -98,6 +107,8 @@ const skippable = (e: unknown): e is GoogleError =>
  * already read, then throws.
  */
 async function readThreads(ctx: ActionCtx, c: Conn, token: string, ids: string[], cutoff: number, run: Run, added?: ReadonlySet<string>) {
+  // Most runs find no new mail: don't read every investor for nothing.
+  if (!ids.length) return { parsed: [], skipped: 0, inbound: [] }
   const match = makeMatcher(await ctx.runQuery(internal.google.matchData, {}))
   const why = new Map<string, { status: number; reason: string; n: number }>()
   const hooks = { pace: run.pace, onRetry: () => void run.retries++ }
@@ -148,6 +159,7 @@ async function readThreads(ctx: ActionCtx, c: Conn, token: string, ids: string[]
   }
   // Only threads with an investor ever leave this action.
   const keep = parsed.filter((t) => t.lastAt >= cutoff && match.people(t.participants, c.googleEmail).ids.length > 0)
+  run.kept += keep.length
   for (let k = 0; k < keep.length; k += 100) await ctx.runMutation(internal.google.upsertThreads, { userId: c.userId, self: c.googleEmail, items: keep.slice(k, k + 100) })
   if (limited) throw limited
   return { parsed, skipped, inbound }
@@ -226,7 +238,7 @@ export const run = internalAction({
     if (!c || c.status === 'reconnect') return 'skipped'
     const now = Date.now()
     if (!(await ctx.runMutation(internal.google.claim, { connectionId, until: now + LOCK_MS }))) return 'busy'
-    const gmail: Run = { pace: pacer(PACE.threadsPerSecond), read: 0, skipped: 0, retries: 0, parts: true }
+    const gmail: Run = { pace: pacer(PACE.threadsPerSecond), read: 0, kept: 0, skipped: 0, retries: 0, parts: true }
     try {
       let refresh: string
       try {
@@ -242,13 +254,14 @@ export const run = internalAction({
         c.gmailBodies = scopes.includes(GMAIL_READONLY)
         await ctx.runMutation(internal.google.setBodies, { connectionId, bodies: c.gmailBodies })
       }
-      await syncCalendar(ctx, c, token, now)
+      const newMeetings = await syncCalendar(ctx, c, token, now)
       const more = await syncGmail(ctx, c, token, now, gmail)
-      await ctx.runMutation(internal.google.applyPast, { userId: c.userId })
+      const past = await ctx.runMutation(internal.google.applyPast, { userId: c.userId })
       await ctx.runMutation(internal.google.finish, { connectionId, more })
       if (more) await ctx.scheduler.runAfter(0, internal.googleSync.run, { connectionId })
       // PST-275: what the sync learned can make new suggestions (a meeting happened, a domain turned up).
-      else await ctx.runMutation(internal.suggestions.check, {})
+      // Nothing learned: once an hour is enough. The checks read every investor, and this runs all day.
+      else if (newMeetings || past > 0 || gmail.kept > 0 || now % HOUR_MS < TICK_MS) await ctx.runMutation(internal.suggestions.check, {})
       return more ? 'more' : 'done'
     } catch (e) {
       if (e instanceof Revoked) {
