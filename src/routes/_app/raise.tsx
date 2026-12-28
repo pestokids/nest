@@ -6,7 +6,8 @@ import { TargetHitWatcher } from '../../components/plan/targetHits'
 import { ViewSkeleton } from '../../components/system/Skeleton'
 import { usePreviewState, PREVIEW_EDIT_ON } from '../../components/preview-state'
 import { UIContext, useAdvance, useFail, type OpenOptions, type UI } from '../../components/raise-ui'
-import { Button, buttonClass, Icon, SubTabs, useToast, type TabItem } from '../../components/ui'
+import { RAISE_TABS } from '../../components/raiseTabs'
+import { Button, buttonClass, Icon, SubTabs, useToast } from '../../components/ui'
 import { QandaHost } from '../../components/qanda/QandaHost'
 import { DraftHost } from '../../components/drafts/data'
 import { CloseKitHost } from '../../components/close/kitHost'
@@ -16,18 +17,6 @@ import type { Investor } from '../../lib/pipeline'
 import { play } from '../../lib/sound'
 import { setScreenInvestor } from '../../components/advisor/open' // PST-307
 
-const TABS: TabItem[] = [
-  { to: '/raise/today', label: 'Today' },
-  { to: '/raise/pipeline', label: 'Pipeline' },
-  { to: '/raise/investors', label: 'Investors' },
-  { to: '/raise/rolodex', label: 'Rolodex' }, // Rolodex: people and firms from the fundraising research
-  { to: '/raise/materials', label: 'Materials' },
-  { to: '/raise/qanda', label: 'Q&A' },
-  { to: '/raise/close', label: 'Close' },
-  { to: '/raise/plan', label: 'Plan' },
-  { to: '/raise/advisor', label: 'Advisor' }, // PST-307
-  { to: '/raise/settings', label: 'Settings' },
-]
 /** How long Undo is offered before a delete is sent. */
 const UNDO_MS = 6000
 
@@ -200,7 +189,7 @@ function RaiseLayout() {
               </Button>
             </div>
           </header>
-          <SubTabs items={TABS} label="Raise views" />
+          <SubTabs items={RAISE_TABS} label="Raise views" />
           {status && (d.loaded || slow) ? <div className="notice">{status}</div> : null}
           <div className="raise-view">{d.loaded ? <Outlet /> : <ViewSkeleton />}</div>
           {d.loaded ? <TargetHitWatcher /> : null}
