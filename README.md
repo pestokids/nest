@@ -21,7 +21,7 @@ Everything behind sign-in is client-rendered (`ssr: false` on the `_app` layout)
 
 ## Design system
 
-Tokens are CSS custom properties in `src/styles/tokens.css`, named after the Sketch swatches (`Brand/Forest` → `--brand-forest`), light theme only. Fonts: Bricolage Grotesque (display, at its 14pt optical size), Inter (UI), JetBrains Mono (labels). Components live in `src/components/ui/`; illustrations in `src/components/illustrations.tsx`.
+Tokens are CSS custom properties in `src/styles/tokens.css`, named after the Sketch swatches (`Brand/Forest` → `--brand-forest`), light theme only. Fonts: Bricolage Grotesque (display, at its 14pt optical size), Inter (UI), JetBrains Mono (labels), served from our own domain. Stylesheets are built into one file: add new ones to `src/styles/app.css`. Components live in `src/components/ui/`; illustrations in `src/components/illustrations.tsx`.
 
 Motion (`src/lib/motion.ts` + `src/styles/motion.css`): rise, pop, wobble, shake, pulse, shine, bob, confetti and toast slide, all respecting `prefers-reduced-motion`. Sound (`src/lib/sound.ts`): one Web Audio player, `play(action)`, silent until the first gesture, while the tab is hidden, or when the user turns Sounds off in the avatar menu or Settings › Sounds (stored per user in Convex, `prefs` table). See UI sounds below.
 

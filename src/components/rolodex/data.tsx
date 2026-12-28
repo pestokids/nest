@@ -44,7 +44,8 @@ export function RolodexProvider({ children }: { children: ReactNode }) {
   return usePreviewState() ? <PreviewRolodex>{children}</PreviewRolodex> : <ConvexRolodex>{children}</ConvexRolodex>
 }
 
-const FIRST_PAGE = 1000
+/** Small, so the list shows quickly (shortlist first); the rest follows straight after. */
+const FIRST_PAGE = 300
 const NEXT_PAGE = 1500
 const INVESTOR_PAGE = 2000
 const useConvexPerson = (id: string | null) => useQuery(api.rolodex.person, id ? { id: id as Id<'rolodexPeople'> } : 'skip') as RolodexPersonFull | null | undefined

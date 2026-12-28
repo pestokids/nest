@@ -28,6 +28,9 @@ function isPreview() {
 /** Everything behind sign-in. Client-rendered only: nothing private is rendered on the server. */
 export const Route = createFileRoute('/_app')({
   ssr: false,
+  // The server sends the same empty shell to everyone, so the CDN keeps a copy near the
+  // visitor. Each deploy starts a fresh cache, and the browser still checks every time.
+  headers: () => ({ 'Cache-Control': 'public, max-age=0, s-maxage=86400, stale-while-revalidate=604800' }),
   component: AppLayout,
 })
 
